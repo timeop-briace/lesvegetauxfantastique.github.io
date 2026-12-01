@@ -6,18 +6,19 @@
   const normaliser = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const arbres = window.arbres.slice().sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
   let lettreActive = '';
+  let requeteBiographie = 0;
 
   const modal = document.createElement('div');
   modal.className = 'plant-modal';
   modal.hidden = true;
   modal.innerHTML = `
-    <div class="plant-modal-box" role="dialog" aria-modal="true" aria-labelledby="plant-modal-title">
+    <div class="plant-modal-box" role="dialog" aria-modal="true" aria-labelledby="plant-modal-title" tabindex="-1">
       <button class="plant-modal-close" type="button" aria-label="Fermer">×</button>
       <p class="plant-modal-family"></p>
       <h2 id="plant-modal-title"></h2>
       <p class="plant-modal-latin"></p>
-      <div class="plant-modal-text"></div>
-      <a class="plant-modal-link" target="_blank" rel="noreferrer">Lire la source Wikipédia ↗</a>
+      <div class="plant-modal-text" aria-live="polite"></div>
+      <a class="plant-modal-link" target="_blank" rel="noreferrer">Lire l’article complet sur Wikipédia ↗</a>
     </div>`;
   document.body.append(modal);
   const box = modal.querySelector('.plant-modal-box');
@@ -28,6 +29,9 @@
   style.textContent = `
     .card { cursor: pointer; }
     .card:focus-visible { outline: 3px solid #426b4c; outline-offset: 3px; }
+    .plant-name-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: inherit; text-align: left; cursor: pointer; }
+    .plant-name-button:hover { color: #426b4c; text-decoration: underline; }
+    .plant-name-button:focus-visible { outline: 2px solid #426b4c; outline-offset: 3px; }
     .plant-modal { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 18px; background: rgba(16,39,29,.82); }
     .plant-modal[hidden] { display: none; }
     .plant-modal-box { position: relative; width: min(760px, 100%); max-height: 90vh; overflow: auto; padding: 34px; border-radius: 8px; background: #f5f3eb; color: #203329; box-shadow: 0 20px 70px rgba(0,0,0,.35); }
@@ -38,35 +42,64 @@
     .plant-modal-text p { margin: 0 0 1em; }
     .plant-modal-close { position: absolute; top: 14px; right: 16px; width: 38px; height: 38px; border: 0; border-radius: 50%; background: #e1e9dd; color: #183c2b; font-size: 1.6rem; cursor: pointer; }
     .plant-modal-link { color: #315b3d; }
+    @media (max-width: 600px) { .plant-modal-box { padding: 26px 20px; } .plant-modal-box h2 { font-size: 1.8rem; } }
   `;
   document.head.append(style);
 
-  function closeModal() { modal.hidden = true; document.body.style.overflow = ''; }
-  modal.querySelector('.plant-modal-close').addEventListener('click', closeModal);
-  modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
-  document.addEventListener('keydown', event => { if (event.key === 'Escape' && !modal.hidden) closeModal(); });
+  function fermerModal() {
+    modal.hidden = true;
+    document.body.style.overflow = '';
+    requeteBiographie++;
+  }
+  modal.querySelector('.plant-modal-close').addEventListener('click', fermerModal);
+  modal.addEventListener('click', event => { if (event.target === modal) fermerModal(); });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !modal.hidden) fermerModal();
+  });
+
+  function afficherParagraphes(contenu) {
+    text.replaceChildren();
+    contenu.split(/\n{2,}/).map(paragraphe => paragraphe.trim()).filter(Boolean).forEach(paragraphe => {
+      const p = document.createElement('p');
+      p.textContent = paragraphe;
+      text.append(p);
+    });
+  }
 
   async function ouvrirBiographie(arbre) {
+    const numeroRequete = ++requeteBiographie;
     modal.hidden = false;
     document.body.style.overflow = 'hidden';
     modal.querySelector('.plant-modal-family').textContent = arbre.famille;
     modal.querySelector('#plant-modal-title').textContent = arbre.nom;
     modal.querySelector('.plant-modal-latin').textContent = arbre.latin;
-    text.innerHTML = `<p>Chargement de la biographie…</p>`;
+    text.replaceChildren();
+    const chargement = document.createElement('p');
+    chargement.textContent = 'Chargement de la biographie complète…';
+    text.append(chargement);
     source.hidden = true;
-    const fallback = `<p>${arbre.lieu}</p><p><strong>Le saviez-vous ?</strong> ${arbre.fait}</p>`;
+    box.focus();
+
+    const titre = arbre.latin.replaceAll(' ', '_');
+    const urlArticle = `https://fr.wikipedia.org/wiki/${encodeURIComponent(titre)}`;
     try {
-      const url = `https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(arbre.latin.replaceAll(' ', '_'))}`;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('Article absent');
+      const params = new URLSearchParams({
+        action: 'query', prop: 'extracts', explaintext: '1', redirects: '1',
+        format: 'json', formatversion: '2', origin: '*', titles: arbre.latin
+      });
+      const response = await fetch(`https://fr.wikipedia.org/w/api.php?${params}`);
+      if (!response.ok) throw new Error('Article indisponible');
       const data = await response.json();
-      if (!data.extract) throw new Error('Biographie absente');
-      text.innerHTML = `<p>${data.extract}</p>${fallback}`;
-      source.href = data.content_urls?.desktop?.page || `https://fr.wikipedia.org/wiki/${encodeURIComponent(arbre.latin.replaceAll(' ', '_'))}`;
+      const page = data.query?.pages?.[0];
+      if (!page || page.missing || !page.extract) throw new Error('Biographie absente');
+      if (numeroRequete !== requeteBiographie) return;
+      afficherParagraphes(page.extract);
+      source.href = page.fullurl || urlArticle;
       source.hidden = false;
     } catch (error) {
-      text.innerHTML = `<p>La biographie en ligne n’est pas disponible actuellement.</p>${fallback}`;
-      source.href = `https://fr.wikipedia.org/wiki/${encodeURIComponent(arbre.latin.replaceAll(' ', '_'))}`;
+      if (numeroRequete !== requeteBiographie) return;
+      afficherParagraphes(`${arbre.lieu}\n\nLe saviez-vous ? ${arbre.fait}\n\nLa biographie complète n’est pas disponible pour le moment. Consultez l’article Wikipédia pour en savoir plus.`);
+      source.href = urlArticle;
       source.hidden = false;
     }
   }
@@ -78,9 +111,14 @@
     card.dataset.letter = normaliser(arbre.nom)[0];
     card.dataset.search = normaliser(`${arbre.nom} ${arbre.latin} ${arbre.famille} ${arbre.lieu} ${arbre.fait}`);
     card.setAttribute('aria-label', `Voir la biographie de ${arbre.nom}`);
-    card.innerHTML = `<div class="photo"><img alt="${arbre.nom} (${arbre.latin})"><span class="tag">${arbre.famille}</span><span class="photo-status">Cliquez pour la biographie</span></div><div class="card-body"><h3>${arbre.nom}</h3><p class="latin">${arbre.latin}</p><p>${arbre.lieu}</p><p class="fact">${arbre.fait}</p></div>`;
+    card.innerHTML = `<div class="photo"><img alt="${arbre.nom} (${arbre.latin})"><span class="tag">${arbre.famille}</span><span class="photo-status">Cliquez pour la biographie</span></div><div class="card-body"><h3><button class="plant-name-button" type="button">${arbre.nom}</button></h3><p class="latin">${arbre.latin}</p><p>${arbre.lieu}</p><p class="fact">${arbre.fait}</p></div>`;
     card.addEventListener('click', () => ouvrirBiographie(arbre));
-    card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); ouvrirBiographie(arbre); } });
+    card.addEventListener('keydown', event => {
+      if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        ouvrirBiographie(arbre);
+      }
+    });
     catalogue.append(card);
     return card;
   }
@@ -90,20 +128,27 @@
   lettres.forEach(lettre => {
     const li = document.createElement('li');
     const button = document.createElement('button');
-    button.type = 'button'; button.textContent = lettre;
-    button.addEventListener('click', () => { lettreActive = lettreActive === lettre ? '' : lettre; filtrer(); });
-    li.append(button); alphabet.append(li);
+    button.type = 'button';
+    button.textContent = lettre;
+    button.addEventListener('click', () => {
+      lettreActive = lettreActive === lettre ? '' : lettre;
+      filtrer();
+    });
+    li.append(button);
+    alphabet.append(li);
   });
 
   function filtrer() {
     const query = normaliser(search.value.trim());
     let visibles = 0;
-    cards.forEach(({ arbre, card }) => {
+    cards.forEach(({ card }) => {
       const visible = (!lettreActive || card.dataset.letter === normaliser(lettreActive)) && card.dataset.search.includes(query);
-      card.hidden = !visible; if (visible) visibles++;
+      card.hidden = !visible;
+      if (visible) visibles++;
     });
     count.textContent = `${visibles} arbre${visibles > 1 ? 's' : ''} affiché${visibles > 1 ? 's' : ''} · ${arbres.length} espèces au catalogue`;
   }
+
   search.addEventListener('input', filtrer);
   filtrer();
 })();
