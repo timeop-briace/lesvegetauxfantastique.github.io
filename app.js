@@ -104,6 +104,25 @@
     }
   }
 
+  async function chargerPhoto(arbre, image) {
+    const params = new URLSearchParams({
+      action: 'query', generator: 'search', gsrsearch: `${arbre.latin} filetype:bitmap`,
+      gsrnamespace: '6', gsrlimit: '1', prop: 'imageinfo', iiprop: 'url',
+      iiurlwidth: '800', format: 'json', origin: '*'
+    });
+    try {
+      const response = await fetch(`https://commons.wikimedia.org/w/api.php?${params}`);
+      if (!response.ok) throw new Error('Photo indisponible');
+      const data = await response.json();
+      const page = Object.values(data.query?.pages || {})[0];
+      const imageUrl = page?.imageinfo?.[0]?.thumburl || page?.imageinfo?.[0]?.url;
+      if (imageUrl) image.src = imageUrl;
+      else image.closest('.photo')?.classList.add('photo-unavailable');
+    } catch (error) {
+      image.closest('.photo')?.classList.add('photo-unavailable');
+    }
+  }
+
   function afficherArbre(arbre) {
     const card = document.createElement('article');
     card.className = 'card';
@@ -111,7 +130,10 @@
     card.dataset.letter = normaliser(arbre.nom)[0];
     card.dataset.search = normaliser(`${arbre.nom} ${arbre.latin} ${arbre.famille} ${arbre.lieu} ${arbre.fait}`);
     card.setAttribute('aria-label', `Voir la biographie de ${arbre.nom}`);
-    card.innerHTML = `<div class="photo"><img alt="${arbre.nom} (${arbre.latin})"><span class="tag">${arbre.famille}</span><span class="photo-status">Cliquez pour la biographie</span></div><div class="card-body"><h3><button class="plant-name-button" type="button">${arbre.nom}</button></h3><p class="latin">${arbre.latin}</p><p>${arbre.lieu}</p><p class="fact">${arbre.fait}</p></div>`;
+    card.innerHTML = `<div class="photo"><img alt="${arbre.nom} (${arbre.latin})" loading="lazy"><span class="tag">${arbre.famille}</span><span class="photo-status">Cliquez pour la biographie</span></div><div class="card-body"><h3><button class="plant-name-button" type="button">${arbre.nom}</button></h3><p class="latin">${arbre.latin}</p><p>${arbre.lieu}</p><p class="fact">${arbre.fait}</p></div>`;
+    const image = card.querySelector('img');
+    image.addEventListener('error', () => card.querySelector('.photo')?.classList.add('photo-unavailable'));
+    chargerPhoto(arbre, image);
     card.addEventListener('click', () => ouvrirBiographie(arbre));
     card.addEventListener('keydown', event => {
       if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {
