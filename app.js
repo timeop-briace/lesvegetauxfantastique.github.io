@@ -4,7 +4,12 @@
   const search = document.querySelector('#search');
   const count = document.querySelector('#count');
   const normaliser = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const arbres = window.arbres.slice().sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
+  const listeArbres = [
+    ...(Array.isArray(window.arbres) ? window.arbres : []),
+    ...(Array.isArray(window.arbresSupplementaires) ? window.arbresSupplementaires : [])
+  ];
+  const arbres = [...new Map(listeArbres.map(arbre => [normaliser(arbre.latin), arbre])).values()]
+    .sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
   let lettreActive = '';
   let derniereRequete = 0;
   const cachePhotos = new Map();
@@ -85,8 +90,7 @@
     const titre = arbre.latin.replaceAll(' ', '_');
     const urlArticle = `https://fr.wikipedia.org/wiki/${encodeURIComponent(titre)}`;
     try {
-      const url = `https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titre)}`;
-      const response = await fetch(url);
+      const response = await fetch(`https://fr.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titre)}`);
       if (!response.ok) throw new Error('Article absent');
       const data = await response.json();
       if (requete !== derniereRequete || !data.extract) return;
@@ -168,8 +172,7 @@
     card.dataset.search = normaliser(`${arbre.nom} ${arbre.latin} ${arbre.famille} ${arbre.lieu} ${arbre.fait}`);
     card.setAttribute('aria-label', `Voir la biographie de ${arbre.nom}`);
     card.innerHTML = `<div class="photo"><img alt="${arbre.nom} (${arbre.latin})" loading="lazy"><span class="tag">${arbre.famille}</span><span class="photo-status">Cliquez pour la biographie</span></div><div class="card-body"><h3><button class="plant-name-button" type="button">${arbre.nom}</button></h3><p class="latin">${arbre.latin}</p><p>${arbre.lieu}</p><p class="fact">${arbre.fait}</p></div>`;
-    const image = card.querySelector('img');
-    chargerPhoto(arbre, image);
+    chargerPhoto(arbre, card.querySelector('img'));
     card.addEventListener('click', () => ouvrirBiographie(arbre));
     card.addEventListener('keydown', event => {
       if (event.target === card && (event.key === 'Enter' || event.key === ' ')) {
